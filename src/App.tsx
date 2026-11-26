@@ -10,8 +10,10 @@ import { BagView } from './components/BagView';
 import { BottomTabBar } from './components/BottomTabBar';
 import { Header } from './components/Header';
 import { ItemImage } from './components/ItemImage';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProductCard } from './components/ProductCard';
 import { ProductSheet } from './components/ProductSheet';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { SellForm } from './components/SellForm';
 import { CATEGORIES, HERO_BANNER_IMAGE, INITIAL_ITEMS, formatKsh } from './data/items';
 import { auth, googleProvider } from './firebase';
@@ -299,32 +301,35 @@ export default function App() {
       <main className="flex-1">
         {activeTab === 'shop' && (
           <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-12 space-y-6 sm:space-y-8">
-            <div className="bg-white rounded-2xl border border-[#E5E4DF] px-4 py-2.5 flex items-center justify-between gap-3">
-              <p className="text-xs sm:text-sm text-[#575651] truncate">
+            <div className="bg-white rounded-2xl border border-[#E5E4DF] px-4 py-2.5 flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap">
+              <p className="text-xs sm:text-sm text-[#575651] truncate min-w-0 flex-1">
                 {user
                   ? `Signed in as ${user.displayName ?? user.email} · Online store synced`
                   : 'Sign in with Google to save favorites, post items, and track orders online.'}
               </p>
-              {user ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSignOut()}
-                  className="min-h-[40px] px-3.5 rounded-xl border border-[#E5E4DF] text-xs font-semibold text-[#141413] hover:bg-[#F7F7F5] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign out</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={isSigningIn}
-                  onClick={() => void handleSignIn()}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-[#14532D] text-white text-xs font-semibold hover:bg-[#114425] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
-                </button>
-              )}
+              <div className="flex items-center gap-2 shrink-0">
+                <PWAInstallButton />
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className="min-h-[40px] px-3.5 rounded-xl border border-[#E5E4DF] text-xs font-semibold text-[#141413] hover:bg-[#F7F7F5] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign out</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isSigningIn}
+                    onClick={() => void handleSignIn()}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#14532D] text-white text-xs font-semibold hover:bg-[#114425] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <section className="bg-white rounded-3xl border border-[#E5E4DF] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
@@ -648,6 +653,8 @@ export default function App() {
         onGoToBag={() => handleNavigate('bag')}
         onDeleteItem={handleDeleteItem}
       />
+
+      <OfflineIndicator />
 
       <BottomTabBar
         activeTab={activeTab}
