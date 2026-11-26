@@ -1,0 +1,6 @@
+{
+  "name": "Kikapu Thrift",
+  "description": "Curated mtumba clothing marketplace priced in Kenyan Shillings (KSh) with simple mobile browsing and M-Pesa checkout.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
