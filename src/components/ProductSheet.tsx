@@ -1,4 +1,5 @@
-import { Check, Heart, Ruler, ShieldCheck, X } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Heart, Ruler, ShieldCheck, Trash2, X } from 'lucide-react';
 import { formatKsh } from '../data/items';
 import { ClothingItem } from '../types';
 import { ItemImage } from './ItemImage';
@@ -7,22 +8,43 @@ interface ProductSheetProps {
   item: ClothingItem | null;
   isSaved: boolean;
   isInBag: boolean;
+  currentUserId: string | null;
   onClose: () => void;
   onToggleSave: (id: string) => void;
   onAddToBag: (item: ClothingItem) => void;
   onGoToBag: () => void;
+  onDeleteItem: (itemId: string) => Promise<void>;
 }
 
 export function ProductSheet({
   item,
   isSaved,
   isInBag,
+  currentUserId,
   onClose,
   onToggleSave,
   onAddToBag,
   onGoToBag,
+  onDeleteItem,
 }: ProductSheetProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   if (!item) return null;
+
+  const isOwner = Boolean(currentUserId && item.sellerId === currentUserId);
+
+  async function handleConfirmDelete() {
+    if (!item) return;
+    setIsDeleting(true);
+    try {
+      await onDeleteItem(item.id);
+      setConfirmDelete(false);
+      onClose();
+    } finally {
+      setIsDeleting(false);
+    }
+  }
 
   return (
     <div
@@ -93,6 +115,39 @@ export function ProductSheet({
                     <span>{item.condition}</span>
                   </div>
                 </div>
+
+                {isOwner && !item.sold && (
+                  <div className="mt-5 pt-4 border-t border-[#EFEFEA]">
+                    {confirmDelete ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={handleConfirmDelete}
+                          className="min-h-[44px] px-4 rounded-xl bg-[#B91C1C] text-white text-xs font-semibold hover:bg-[#991B1B] cursor-pointer disabled:opacity-60"
+                        >
+                          {isDeleting ? 'Removing...' : 'Confirm Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(false)}
+                          className="min-h-[44px] px-4 rounded-xl border border-[#D4D3CE] text-xs font-medium text-[#3F3E3A] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        className="min-h-[44px] px-3.5 rounded-xl border border-[#E5E4DF] text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove My Listing</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>

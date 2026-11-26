@@ -1,0 +1,252 @@
+{
+  "entities": {
+    "ClothingItem": {
+      "title": "ClothingItem",
+      "description": "A curated 1-of-1 mtumba clothing listing priced in Kenyan Shillings (KSh).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Jackets", "Shirts & Knits", "Trousers", "Dresses", "Kicks & Bags"],
+          "maxLength": 30
+        },
+        "size": {
+          "type": "string",
+          "enum": ["S", "M", "L", "XL", "Free", "EU 41", "EU 42"],
+          "maxLength": 12
+        },
+        "priceKsh": {
+          "type": "number"
+        },
+        "condition": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "origin": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "measurements": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250000
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "sold"],
+          "maxLength": 16
+        },
+        "isNewDrop": {
+          "type": "boolean"
+        },
+        "sellerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "buyerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "category",
+        "size",
+        "priceKsh",
+        "condition",
+        "origin",
+        "measurements",
+        "description",
+        "image",
+        "visibility",
+        "status",
+        "isNewDrop",
+        "sellerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedEntry": {
+      "title": "SavedEntry",
+      "description": "A user-bookmarked mtumba item reference.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["itemId", "savedAt"]
+    },
+    "BagEntry": {
+      "title": "BagEntry",
+      "description": "A mtumba item currently in a user's shopping bag.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["itemId", "addedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order record with Kenyan delivery and M-Pesa checkout details.",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^KKP-[0-9]{4}$"
+        },
+        "buyerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemIds": {
+          "type": "array"
+        },
+        "itemsSummary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 600
+        },
+        "subtotalKsh": {
+          "type": "number"
+        },
+        "deliveryFeeKsh": {
+          "type": "number"
+        },
+        "totalKsh": {
+          "type": "number"
+        },
+        "deliveryMethod": {
+          "type": "string",
+          "enum": ["pickup_mtaani", "nairobi_rider", "stall_pickup"],
+          "maxLength": 24
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["mpesa", "cod"],
+          "maxLength": 16
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 16,
+          "pattern": "^(07|01|\\+254)[0-9]{8,9}$"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "buyerId",
+        "itemIds",
+        "itemsSummary",
+        "subtotalKsh",
+        "deliveryFeeKsh",
+        "totalKsh",
+        "deliveryMethod",
+        "paymentMethod",
+        "customerName",
+        "phone",
+        "location",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/items/{itemId}": {
+      "schema": { "$ref": "#/entities/ClothingItem" },
+      "description": "Public mtumba catalog items listed by authenticated sellers."
+    },
+    "/users/{userId}/saved/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedEntry" },
+      "description": "User-private bookmarked mtumba items."
+    },
+    "/users/{userId}/bag/{itemId}": {
+      "schema": { "$ref": "#/entities/BagEntry" },
+      "description": "User-private shopping bag entries."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Private order records containing buyer PII and KSh totals."
+    }
+  }
+}

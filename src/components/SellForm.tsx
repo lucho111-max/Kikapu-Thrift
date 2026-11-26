@@ -1,15 +1,18 @@
 import { ChangeEvent, FormEvent, useState } from 'react';
-import { Upload } from 'lucide-react';
+import { LogIn, Upload } from 'lucide-react';
 import { CATEGORIES } from '../data/items';
 import { ClothingItem, ClothingSize } from '../types';
 
 interface SellFormProps {
-  onAddItem: (item: ClothingItem) => void;
+  isSignedIn: boolean;
+  isSigningIn: boolean;
+  onSignIn: () => Promise<boolean>;
+  onAddItem: (item: ClothingItem) => Promise<void>;
 }
 
 const SIZES: ClothingSize[] = ['S', 'M', 'L', 'XL', 'Free', 'EU 41', 'EU 42'];
 
-const SAMPLE_PREVIEWS: Record<Exclude<ClothingItem['category'], never>, string> = {
+const SAMPLE_PREVIEWS: Record<ClothingItem['category'], string> = {
   Jackets: '/src/assets/images/mtumba_denim_jacket_1795686003899.jpg',
   'Shirts & Knits': '/src/assets/images/mtumba_corduroy_shirt_1795686002911.jpg',
   Trousers: '/src/assets/images/mtumba_cargo_trousers_1795686003161.jpg',
@@ -17,7 +20,39 @@ const SAMPLE_PREVIEWS: Record<Exclude<ClothingItem['category'], never>, string> 
   'Kicks & Bags': '/src/assets/images/mtumba_leather_tote_1795686005069.jpg',
 };
 
-export function SellForm({ onAddItem }: SellFormProps) {
+function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected image.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image format.'));
+      img.onload = () => {
+        const maxWidth = 720;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(typeof reader.result === 'string' ? reader.result : '');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.src = typeof reader.result === 'string' ? reader.result : '';
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function SellForm({
+  isSignedIn,
+  isSigningIn,
+  onSignIn,
+  onAddItem,
+}: SellFormProps) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ClothingItem['category']>('Jackets');
   const [size, setSize] = useState<ClothingSize>('M');
@@ -26,49 +61,71 @@ export function SellForm({ onAddItem }: SellFormProps) {
   const [description, setDescription] = useState('');
   const [imagePreview, setImagePreview] = useState('');
   const [error, setError] = useState('');
+  const [isPublishing, setIsPublishing] = useState(false);
 
-  function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImagePreview(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setImagePreview(compressed);
+      setError('');
+    } catch {
+      setError('Could not process that image. Please choose another photo.');
+    }
   }
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    const trimmedTitle = title.trim();
     const numericPrice = Number(priceKsh);
-    if (!title.trim()) {
-      setError('Enter the clothing item name.');
+    if (trimmedTitle.length < 2) {
+      setError('Enter an item name (at least 2 characters).');
       return;
     }
-    if (!Number.isFinite(numericPrice) || numericPrice < 100) {
-      setError('Enter a valid price in KSh (minimum KSh 100).');
+    if (!Number.isFinite(numericPrice) || numericPrice < 100 || numericPrice > 500000) {
+      setError('Enter a valid price between KSh 100 and KSh 500,000.');
       return;
+    }
+
+    if (!isSignedIn) {
+      const signedInOk = await onSignIn();
+      if (!signedInOk) {
+        setError('Sign in with Google to publish your listing to the online store.');
+        return;
+      }
     }
 
     setError('');
-    const newItem: ClothingItem = {
-      id: `kkp-${Date.now()}`,
-      title: title.trim(),
-      category,
-      size,
-      priceKsh: Math.round(numericPrice),
-      condition: 'Grade A · Seller listed',
-      origin: origin.trim() || 'Nairobi',
-      measurements: `Standard ${size} fit`,
-      description:
-        description.trim() ||
-        'Pre-loved mtumba piece in clean wearable condition, ready for same-day Nairobi dispatch.',
-      image: imagePreview || SAMPLE_PREVIEWS[category],
-      isNewDrop: true,
-    };
+    setIsPublishing(true);
+    try {
+      const newItem: ClothingItem = {
+        id: `kkp-${Date.now()}`,
+        title: trimmedTitle,
+        category,
+        size,
+        priceKsh: Math.round(numericPrice),
+        condition: 'Grade A · Seller listed',
+        origin: origin.trim() || 'Nairobi',
+        measurements: `Standard ${size} fit`,
+        description:
+          description.trim() ||
+          'Pre-loved mtumba piece in clean wearable condition, ready for same-day Nairobi dispatch.',
+        image: imagePreview || SAMPLE_PREVIEWS[category],
+        isNewDrop: true,
+        status: 'available',
+        sold: false,
+      };
 
-    onAddItem(newItem);
+      await onAddItem(newItem);
+      setTitle('');
+      setDescription('');
+      setImagePreview('');
+    } catch {
+      setError('Failed to save your listing online. Please try again.');
+    } finally {
+      setIsPublishing(false);
+    }
   }
 
   return (
@@ -78,9 +135,26 @@ export function SellForm({ onAddItem }: SellFormProps) {
           List a Mtumba Piece
         </h1>
         <p className="text-sm text-[#575651] mt-1">
-          Post your clean thrift find in KSh and publish straight to today&apos;s rack.
+          Post your clean thrift find in KSh directly to the live online catalog.
         </p>
       </div>
+
+      {!isSignedIn && (
+        <div className="mb-4 bg-white rounded-2xl border border-[#E5E4DF] p-4 flex items-center justify-between gap-4">
+          <p className="text-xs sm:text-sm text-[#3F3E3A]">
+            Sign in with Google to publish items to the live database.
+          </p>
+          <button
+            type="button"
+            disabled={isSigningIn}
+            onClick={() => void onSignIn()}
+            className="min-h-[44px] px-4 rounded-xl bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>{isSigningIn ? 'Signing in...' : 'Sign in'}</span>
+          </button>
+        </div>
+      )}
 
       <form
         onSubmit={handleSubmit}
@@ -93,6 +167,7 @@ export function SellForm({ onAddItem }: SellFormProps) {
           <input
             id="sell-title"
             type="text"
+            maxLength={100}
             placeholder="e.g. Vintage Brown Bomber Jacket"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -150,6 +225,7 @@ export function SellForm({ onAddItem }: SellFormProps) {
               id="sell-price"
               type="number"
               min={100}
+              max={500000}
               step={50}
               value={priceKsh}
               onChange={(e) => setPriceKsh(e.target.value)}
@@ -167,6 +243,7 @@ export function SellForm({ onAddItem }: SellFormProps) {
             <input
               id="sell-origin"
               type="text"
+              maxLength={60}
               placeholder="e.g. Gikomba · Stall 4"
               value={origin}
               onChange={(e) => setOrigin(e.target.value)}
@@ -185,6 +262,7 @@ export function SellForm({ onAddItem }: SellFormProps) {
           <textarea
             id="sell-description"
             rows={2}
+            maxLength={500}
             placeholder="Mention fabric feel, fit, or any minor wear..."
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -216,9 +294,14 @@ export function SellForm({ onAddItem }: SellFormProps) {
 
         <button
           type="submit"
-          className="w-full min-h-[48px] rounded-xl bg-[#14532D] text-white text-sm font-semibold hover:bg-[#114425] active:scale-[0.98] transition-all cursor-pointer"
+          disabled={isPublishing || isSigningIn}
+          className="w-full min-h-[48px] rounded-xl bg-[#14532D] text-white text-sm font-semibold hover:bg-[#114425] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
         >
-          Publish Item to Shop
+          {isPublishing
+            ? 'Saving to Store...'
+            : isSignedIn
+            ? 'Publish Item to Shop'
+            : 'Sign in & Publish Item'}
         </button>
       </form>
     </section>

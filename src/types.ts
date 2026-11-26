@@ -27,6 +27,9 @@ export interface ClothingItem {
   image: string;
   isNewDrop?: boolean;
   sold?: boolean;
+  sellerId?: string;
+  buyerId?: string;
+  status?: 'available' | 'sold';
 }
 
 export interface OrderConfirmation {
@@ -41,4 +44,22 @@ export interface OrderConfirmation {
   phone: string;
   location: string;
   createdAt: string;
+}
+
+export interface StoredOrder {
+  id: string;
+  orderNumber: string;
+  buyerId: string;
+  itemIds: string[];
+  itemsSummary: string;
+  subtotalKsh: number;
+  deliveryFeeKsh: number;
+  totalKsh: number;
+  deliveryMethod: DeliveryMethod;
+  paymentMethod: PaymentMethod;
+  customerName: string;
+  phone: string;
+  location: string;
+  status: 'confirmed';
+  createdAtLabel: string;
 }

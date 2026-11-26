@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useMemo, useState } from 'react';
-import { ArrowRight, Heart, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { ArrowRight, Heart, LogIn, LogOut, Search, X } from 'lucide-react';
 import { BagView } from './components/BagView';
 import { BottomTabBar } from './components/BottomTabBar';
 import { Header } from './components/Header';
@@ -13,19 +14,49 @@ import { ProductCard } from './components/ProductCard';
 import { ProductSheet } from './components/ProductSheet';
 import { SellForm } from './components/SellForm';
 import { CATEGORIES, HERO_BANNER_IMAGE, INITIAL_ITEMS, formatKsh } from './data/items';
-import { ActiveTab, Category, ClothingItem, OrderConfirmation } from './types';
+import { auth, googleProvider } from './firebase';
+import {
+  deleteItemFromDb,
+  fetchPublicItemsOnce,
+  placeOrderInDb,
+  publishItemToDb,
+  seedInitialCatalogIfEmpty,
+  setBagItemInDb,
+  setSavedItemInDb,
+  subscribeToPublicItems,
+  subscribeToUserIds,
+  subscribeToUserOrders,
+} from './services/storeService';
+import {
+  ActiveTab,
+  Category,
+  ClothingItem,
+  ClothingSize,
+  OrderConfirmation,
+  StoredOrder,
+} from './types';
 
 type SortOption = 'featured' | 'under_1200' | 'price_asc';
+type SizeFilter = 'All' | ClothingSize;
+
+const SIZE_FILTERS: SizeFilter[] = ['All', 'S', 'M', 'L', 'XL', 'Free', 'EU 42'];
 
 export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+
   const [items, setItems] = useState<ClothingItem[]>(INITIAL_ITEMS);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<ActiveTab>('shop');
   const [selectedCategory, setSelectedCategory] = useState<Category>('All');
+  const [selectedSize, setSelectedSize] = useState<SizeFilter>('All');
   const [showNewDropOnly, setShowNewDropOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
-  const [savedIds, setSavedIds] = useState<string[]>(['kkp-101']);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
   const [bagIds, setBagIds] = useState<string[]>([]);
+  const [pastOrders, setPastOrders] = useState<StoredOrder[]>([]);
   const [selectedItem, setSelectedItem] = useState<ClothingItem | null>(null);
   const [lastOrder, setLastOrder] = useState<OrderConfirmation | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -34,7 +65,115 @@ export default function App() {
     setToastMessage(message);
     window.setTimeout(() => {
       setToastMessage((prev) => (prev === message ? null : prev));
-    }, 2600);
+    }, 2800);
+  }
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+
+    if (!user) {
+      let cancelled = false;
+      fetchPublicItemsOnce()
+        .then((publicItems) => {
+          if (!cancelled && publicItems.length > 0) {
+            setItems(publicItems);
+          }
+        })
+        .catch(() => {
+          // Keep INITIAL_ITEMS preview if offline or unseeded
+        })
+        .finally(() => {
+          if (!cancelled) setIsCatalogLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    let isMounted = true;
+    void seedInitialCatalogIfEmpty(user.uid).catch(() => {
+      // Handled by structured Firestore logger
+    });
+
+    const unsubItems = subscribeToPublicItems(
+      (liveItems) => {
+        if (!isMounted) return;
+        setItems(liveItems.length > 0 ? liveItems : INITIAL_ITEMS);
+        setIsCatalogLoading(false);
+      },
+      () => {
+        if (isMounted) setIsCatalogLoading(false);
+      },
+    );
+
+    const unsubSaved = subscribeToUserIds(
+      user.uid,
+      'saved',
+      (ids) => {
+        if (isMounted) setSavedIds(ids);
+      },
+      () => {},
+    );
+
+    const unsubBag = subscribeToUserIds(
+      user.uid,
+      'bag',
+      (ids) => {
+        if (isMounted) setBagIds(ids);
+      },
+      () => {},
+    );
+
+    const unsubOrders = subscribeToUserOrders(
+      user.uid,
+      (orders) => {
+        if (isMounted) setPastOrders(orders);
+      },
+      () => {},
+    );
+
+    return () => {
+      isMounted = false;
+      unsubItems();
+      unsubSaved();
+      unsubBag();
+      unsubOrders();
+    };
+  }, [authReady, user]);
+
+  async function handleSignIn(): Promise<boolean> {
+    if (isSigningIn) return false;
+    setIsSigningIn(true);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      if (result.user) {
+        triggerToast(`Signed in as ${result.user.displayName ?? result.user.email ?? 'Member'}`);
+        return true;
+      }
+      return false;
+    } catch {
+      triggerToast('Sign-in cancelled or blocked by popup blocker.');
+      return false;
+    } finally {
+      setIsSigningIn(false);
+    }
+  }
+
+  async function handleSignOut() {
+    await signOut(auth);
+    setSavedIds([]);
+    setBagIds([]);
+    setPastOrders([]);
+    setLastOrder(null);
+    triggerToast('Signed out');
   }
 
   function handleNavigate(tab: ActiveTab, newDropOnly = false) {
@@ -45,64 +184,88 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function handleToggleSave(id: string) {
-    setSavedIds((prev) =>
-      prev.includes(id) ? prev.filter((itemId) => itemId !== id) : [...prev, id],
-    );
+  async function handleToggleSave(id: string) {
+    const currentlySaved = savedIds.includes(id);
+    if (!user) {
+      setSavedIds((prev) =>
+        currentlySaved ? prev.filter((itemId) => itemId !== id) : [...prev, id],
+      );
+      triggerToast(currentlySaved ? 'Removed from saved' : 'Saved locally — sign in to sync');
+      return;
+    }
+    await setSavedItemInDb(user.uid, id, !currentlySaved);
   }
 
-  function handleToggleBag(item: ClothingItem) {
+  async function handleToggleBag(item: ClothingItem) {
     if (item.sold) return;
-    setBagIds((prev) => {
-      if (prev.includes(item.id)) {
-        return prev.filter((id) => id !== item.id);
-      }
+    const currentlyInBag = bagIds.includes(item.id);
+    if (!user) {
+      setBagIds((prev) => {
+        if (currentlyInBag) return prev.filter((id) => id !== item.id);
+        triggerToast(`Added ${item.title} (${formatKsh(item.priceKsh)})`);
+        return [...prev, item.id];
+      });
+      return;
+    }
+    await setBagItemInDb(user.uid, item.id, !currentlyInBag);
+    if (!currentlyInBag) {
       triggerToast(`Added ${item.title} (${formatKsh(item.priceKsh)})`);
-      return [...prev, item.id];
-    });
+    }
   }
 
-  function handleAddToBag(item: ClothingItem) {
-    if (item.sold) return;
-    setBagIds((prev) => {
-      if (prev.includes(item.id)) return prev;
+  async function handleAddToBag(item: ClothingItem) {
+    if (item.sold || bagIds.includes(item.id)) return;
+    if (!user) {
+      setBagIds((prev) => [...prev, item.id]);
       triggerToast(`Added ${item.title} to your bag`);
-      return [...prev, item.id];
-    });
+      return;
+    }
+    await setBagItemInDb(user.uid, item.id, true);
+    triggerToast(`Added ${item.title} to your bag`);
   }
 
-  function handleRemoveFromBag(id: string) {
-    setBagIds((prev) => prev.filter((itemId) => itemId !== id));
+  async function handleRemoveFromBag(id: string) {
+    if (!user) {
+      setBagIds((prev) => prev.filter((itemId) => itemId !== id));
+      return;
+    }
+    await setBagItemInDb(user.uid, id, false);
   }
 
-  function handleCompleteOrder(order: OrderConfirmation) {
-    const purchasedIds = new Set(order.items.map((item) => item.id));
-    setItems((prev) =>
-      prev.map((item) => (purchasedIds.has(item.id) ? { ...item, sold: true } : item)),
-    );
-    setBagIds([]);
+  async function handleCompleteOrder(order: OrderConfirmation) {
+    if (!user) return;
+    await placeOrderInDb(order, user.uid);
     setLastOrder(order);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function handlePublishItem(newItem: ClothingItem) {
-    setItems((prev) => [newItem, ...prev]);
+  async function handlePublishItem(newItem: ClothingItem) {
+    const currentUser = auth.currentUser;
+    if (!currentUser) return;
+    await publishItemToDb(newItem, currentUser.uid);
     setActiveTab('shop');
     setSelectedCategory('All');
+    setSelectedSize('All');
     setShowNewDropOnly(false);
     triggerToast(`${newItem.title} listed for ${formatKsh(newItem.priceKsh)}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  async function handleDeleteItem(itemId: string) {
+    await deleteItemFromDb(itemId);
+    triggerToast('Listing removed from store');
+  }
+
   const filteredItems = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const queryText = searchQuery.trim().toLowerCase();
     const list = items.filter((item) => {
       if (showNewDropOnly && !item.isNewDrop) return false;
       if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
+      if (selectedSize !== 'All' && item.size !== selectedSize) return false;
       if (sortBy === 'under_1200' && item.priceKsh > 1200) return false;
-      if (query) {
+      if (queryText) {
         const haystack = `${item.title} ${item.category} ${item.origin} ${item.size}`.toLowerCase();
-        if (!haystack.includes(query)) return false;
+        if (!haystack.includes(queryText)) return false;
       }
       return true;
     });
@@ -111,7 +274,7 @@ export default function App() {
       return [...list].sort((a, b) => a.priceKsh - b.priceKsh);
     }
     return list;
-  }, [items, selectedCategory, showNewDropOnly, searchQuery, sortBy]);
+  }, [items, selectedCategory, selectedSize, showNewDropOnly, searchQuery, sortBy]);
 
   const savedItems = useMemo(
     () => items.filter((item) => savedIds.includes(item.id)),
@@ -136,6 +299,34 @@ export default function App() {
       <main className="flex-1">
         {activeTab === 'shop' && (
           <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-12 space-y-6 sm:space-y-8">
+            <div className="bg-white rounded-2xl border border-[#E5E4DF] px-4 py-2.5 flex items-center justify-between gap-3">
+              <p className="text-xs sm:text-sm text-[#575651] truncate">
+                {user
+                  ? `Signed in as ${user.displayName ?? user.email} · Online store synced`
+                  : 'Sign in with Google to save favorites, post items, and track orders online.'}
+              </p>
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  className="min-h-[40px] px-3.5 rounded-xl border border-[#E5E4DF] text-xs font-semibold text-[#141413] hover:bg-[#F7F7F5] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign out</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSigningIn}
+                  onClick={() => void handleSignIn()}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-[#14532D] text-white text-xs font-semibold hover:bg-[#114425] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                </button>
+              )}
+            </div>
+
             <section className="bg-white rounded-3xl border border-[#E5E4DF] overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
               <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between gap-5 order-2 lg:order-1">
                 <div>
@@ -157,6 +348,7 @@ export default function App() {
                     onClick={() => {
                       setShowNewDropOnly(true);
                       setSelectedCategory('All');
+                      setSelectedSize('All');
                       document.getElementById('catalog-grid')?.scrollIntoView({ behavior: 'smooth' });
                     }}
                     className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#14532D] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#114425] active:scale-[0.98] transition-all cursor-pointer"
@@ -166,7 +358,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('sell')}
+                    onClick={() => handleNavigate('sell')}
                     className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#D4D3CE] text-sm font-medium text-[#141413] hover:bg-[#F7F7F5] transition-colors cursor-pointer"
                   >
                     Sell a Piece
@@ -207,9 +399,25 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 self-start sm:self-auto">
-                  <label htmlFor="sort-select" className="text-xs font-medium text-[#6E6D68] shrink-0">
-                    Filter:
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label htmlFor="size-select" className="text-xs font-medium text-[#6E6D68] shrink-0">
+                    Size:
+                  </label>
+                  <select
+                    id="size-select"
+                    value={selectedSize}
+                    onChange={(e) => setSelectedSize(e.target.value as SizeFilter)}
+                    className="min-h-[44px] px-3 rounded-xl border border-[#E5E4DF] bg-white text-xs sm:text-sm font-medium text-[#141413] focus:outline-none focus:border-[#14532D] cursor-pointer"
+                  >
+                    {SIZE_FILTERS.map((sizeOpt) => (
+                      <option key={sizeOpt} value={sizeOpt}>
+                        {sizeOpt === 'All' ? 'All Sizes' : sizeOpt}
+                      </option>
+                    ))}
+                  </select>
+
+                  <label htmlFor="sort-select" className="text-xs font-medium text-[#6E6D68] shrink-0 ml-1">
+                    Sort:
                   </label>
                   <select
                     id="sort-select"
@@ -272,7 +480,9 @@ export default function App() {
                     : selectedCategory}
                 </h2>
                 <span className="text-xs text-[#6E6D68] tabular-nums">
-                  {filteredItems.length} {filteredItems.length === 1 ? 'item' : 'items'}
+                  {isCatalogLoading
+                    ? 'Loading...'
+                    : `${filteredItems.length} ${filteredItems.length === 1 ? 'item' : 'items'}`}
                 </span>
               </div>
 
@@ -288,6 +498,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setSelectedCategory('All');
+                      setSelectedSize('All');
                       setShowNewDropOnly(false);
                       setSearchQuery('');
                       setSortBy('featured');
@@ -305,8 +516,8 @@ export default function App() {
                       item={item}
                       isSaved={savedIds.includes(item.id)}
                       isInBag={bagIds.includes(item.id)}
-                      onToggleSave={handleToggleSave}
-                      onToggleBag={handleToggleBag}
+                      onToggleSave={(id) => void handleToggleSave(id)}
+                      onToggleBag={(targetItem) => void handleToggleBag(targetItem)}
                       onOpenDetail={setSelectedItem}
                     />
                   ))}
@@ -318,13 +529,28 @@ export default function App() {
 
         {activeTab === 'saved' && (
           <section className="max-w-6xl mx-auto py-6 sm:py-8 px-4 sm:px-6">
-            <div className="mb-6">
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413]">
-                Saved Finds ({savedItems.length})
-              </h1>
-              <p className="text-sm text-[#575651] mt-1">
-                Keep an eye on pieces before they get picked up.
-              </p>
+            <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#141413]">
+                  Saved Finds ({savedItems.length})
+                </h1>
+                <p className="text-sm text-[#575651] mt-1">
+                  {user
+                    ? 'Synced to your online Kikapu account.'
+                    : 'Sign in with Google to sync saved finds across devices.'}
+                </p>
+              </div>
+              {!user && (
+                <button
+                  type="button"
+                  disabled={isSigningIn}
+                  onClick={() => void handleSignIn()}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#14532D] text-white text-xs font-semibold inline-flex items-center gap-1.5 self-start cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>{isSigningIn ? 'Signing in...' : 'Sign in to Sync'}</span>
+                </button>
+              )}
             </div>
 
             {savedItems.length === 0 ? (
@@ -354,8 +580,8 @@ export default function App() {
                     item={item}
                     isSaved
                     isInBag={bagIds.includes(item.id)}
-                    onToggleSave={handleToggleSave}
-                    onToggleBag={handleToggleBag}
+                    onToggleSave={(id) => void handleToggleSave(id)}
+                    onToggleBag={(targetItem) => void handleToggleBag(targetItem)}
                     onOpenDetail={setSelectedItem}
                   />
                 ))}
@@ -364,12 +590,23 @@ export default function App() {
           </section>
         )}
 
-        {activeTab === 'sell' && <SellForm onAddItem={handlePublishItem} />}
+        {activeTab === 'sell' && (
+          <SellForm
+            isSignedIn={Boolean(user)}
+            isSigningIn={isSigningIn}
+            onSignIn={handleSignIn}
+            onAddItem={handlePublishItem}
+          />
+        )}
 
         {activeTab === 'bag' && (
           <BagView
             bagItems={bagItems}
-            onRemoveItem={handleRemoveFromBag}
+            pastOrders={pastOrders}
+            isSignedIn={Boolean(user)}
+            isSigningIn={isSigningIn}
+            onSignIn={handleSignIn}
+            onRemoveItem={(id) => void handleRemoveFromBag(id)}
             onCompleteOrder={handleCompleteOrder}
             lastOrder={lastOrder}
             onContinueShopping={() => handleNavigate('shop', false)}
@@ -400,13 +637,16 @@ export default function App() {
       )}
 
       <ProductSheet
+        key={selectedItem?.id ?? 'none'}
         item={selectedItem}
         isSaved={selectedItem ? savedIds.includes(selectedItem.id) : false}
         isInBag={selectedItem ? bagIds.includes(selectedItem.id) : false}
+        currentUserId={user?.uid ?? null}
         onClose={() => setSelectedItem(null)}
-        onToggleSave={handleToggleSave}
-        onAddToBag={handleAddToBag}
+        onToggleSave={(id) => void handleToggleSave(id)}
+        onAddToBag={(targetItem) => void handleAddToBag(targetItem)}
         onGoToBag={() => handleNavigate('bag')}
+        onDeleteItem={handleDeleteItem}
       />
 
       <BottomTabBar

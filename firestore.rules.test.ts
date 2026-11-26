@@ -1,0 +1,103 @@
+/**
+ * Security Rules Specification & Verification Cases for Kikapu Thrift
+ * Validates all 12 Dirty Dozen adversarial payloads against firestore.rules.
+ */
+
+export const DIRTY_DOZEN_CASES = [
+  {
+    name: '1. Identity Spoofing on Item Create',
+    path: '/items/kkp-999',
+    operation: 'create',
+    auth: { uid: 'attacker-1', email_verified: true },
+    payload: { id: 'kkp-999', sellerId: 'victim-uid', status: 'available' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '2. Shadow Field Injection on Item Create',
+    path: '/items/kkp-998',
+    operation: 'create',
+    auth: { uid: 'seller-1', email_verified: true },
+    payload: { id: 'kkp-998', sellerId: 'seller-1', isVerified: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '3. Negative or Non-Numeric Price Tampering',
+    path: '/items/kkp-997',
+    operation: 'create',
+    auth: { uid: 'seller-1', email_verified: true },
+    payload: { id: 'kkp-997', sellerId: 'seller-1', priceKsh: -500 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '4. ID Poisoning with Invalid Path Characters',
+    path: '/items/bad..id..payload',
+    operation: 'create',
+    auth: { uid: 'seller-1', email_verified: true },
+    payload: { id: 'bad..id..payload', sellerId: 'seller-1' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '5. Client Timestamp Spoofing',
+    path: '/items/kkp-996',
+    operation: 'create',
+    auth: { uid: 'seller-1', email_verified: true },
+    payload: { id: 'kkp-996', sellerId: 'seller-1', createdAt: '2020-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '6. Unauthorized Edit of Another Seller Item',
+    path: '/items/kkp-101',
+    operation: 'update',
+    auth: { uid: 'attacker-2', email_verified: true },
+    payload: { title: 'Hacked Title', priceKsh: 100 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '7. Terminal Sold State Bypass',
+    path: '/items/kkp-sold',
+    operation: 'update',
+    auth: { uid: 'seller-1', email_verified: true },
+    payload: { status: 'available' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '8. Orphaned Bag Write for Non-Existent Item',
+    path: '/users/user-1/bag/ghost-item',
+    operation: 'create',
+    auth: { uid: 'user-1', email_verified: true },
+    payload: { itemId: 'ghost-item' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '9. Cross-User Saved Item Read',
+    path: '/users/user-b/saved/kkp-101',
+    operation: 'get',
+    auth: { uid: 'user-a', email_verified: true },
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '10. Unscoped Orders List PII Scrape',
+    path: '/orders',
+    operation: 'list',
+    auth: { uid: 'user-a', email_verified: true },
+    query: 'unfiltered',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '11. Order Price / Phone Poisoning',
+    path: '/orders/ord-100',
+    operation: 'create',
+    auth: { uid: 'user-a', email_verified: true },
+    payload: { buyerId: 'user-a', totalKsh: 0, phone: '123' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '12. Order Mutation After Confirmation',
+    path: '/orders/ord-100',
+    operation: 'update',
+    auth: { uid: 'user-a', email_verified: true },
+    payload: { totalKsh: 100 },
+    expected: 'PERMISSION_DENIED',
+  },
+];

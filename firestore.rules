@@ -1,0 +1,231 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidClothingItem(data, itemId) {
+      return data.keys().hasAll([
+        'id',
+        'title',
+        'category',
+        'size',
+        'priceKsh',
+        'condition',
+        'origin',
+        'measurements',
+        'description',
+        'image',
+        'visibility',
+        'status',
+        'isNewDrop',
+        'sellerId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'title',
+        'category',
+        'size',
+        'priceKsh',
+        'condition',
+        'origin',
+        'measurements',
+        'description',
+        'image',
+        'visibility',
+        'status',
+        'isNewDrop',
+        'sellerId',
+        'buyerId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.id is string && isValidId(data.id) && data.id == itemId &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+      data.category is string && data.category.size() <= 30 && data.category in ['Jackets', 'Shirts & Knits', 'Trousers', 'Dresses', 'Kicks & Bags'] &&
+      data.size is string && data.size.size() <= 12 && data.size in ['S', 'M', 'L', 'XL', 'Free', 'EU 41', 'EU 42'] &&
+      data.priceKsh is number && data.priceKsh >= 100 && data.priceKsh <= 500000 &&
+      data.condition is string && data.condition.size() >= 2 && data.condition.size() <= 80 &&
+      data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 60 &&
+      data.measurements is string && data.measurements.size() >= 2 && data.measurements.size() <= 80 &&
+      data.description is string && data.description.size() >= 2 && data.description.size() <= 500 &&
+      data.image is string && data.image.size() >= 1 && data.image.size() <= 250000 &&
+      data.visibility is string && data.visibility.size() <= 16 && data.visibility == 'public' &&
+      data.status is string && data.status.size() <= 16 && data.status in ['available', 'sold'] &&
+      data.isNewDrop is bool &&
+      data.sellerId is string && isValidId(data.sellerId) &&
+      (!('buyerId' in data) || (data.buyerId is string && isValidId(data.buyerId))) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSavedEntry(data, itemId) {
+      return data.keys().hasAll(['itemId', 'savedAt']) &&
+        data.keys().hasOnly(['itemId', 'savedAt']) &&
+        data.itemId is string && isValidId(data.itemId) && data.itemId == itemId &&
+        data.savedAt is timestamp;
+    }
+
+    function isValidBagEntry(data, itemId) {
+      return data.keys().hasAll(['itemId', 'addedAt']) &&
+        data.keys().hasOnly(['itemId', 'addedAt']) &&
+        data.itemId is string && isValidId(data.itemId) && data.itemId == itemId &&
+        data.addedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'orderNumber',
+        'buyerId',
+        'itemIds',
+        'itemsSummary',
+        'subtotalKsh',
+        'deliveryFeeKsh',
+        'totalKsh',
+        'deliveryMethod',
+        'paymentMethod',
+        'customerName',
+        'phone',
+        'location',
+        'status',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderNumber',
+        'buyerId',
+        'itemIds',
+        'itemsSummary',
+        'subtotalKsh',
+        'deliveryFeeKsh',
+        'totalKsh',
+        'deliveryMethod',
+        'paymentMethod',
+        'customerName',
+        'phone',
+        'location',
+        'status',
+        'createdAt'
+      ]) &&
+      data.orderNumber is string && data.orderNumber.size() >= 8 && data.orderNumber.size() <= 16 && data.orderNumber.matches('^KKP-[0-9]{4}$') &&
+      data.buyerId is string && isValidId(data.buyerId) &&
+      data.itemIds is list && data.itemIds.size() >= 1 && data.itemIds.size() <= 20 && data.itemIds[0] is string && data.itemIds[0].size() <= 128 &&
+      data.itemsSummary is string && data.itemsSummary.size() >= 2 && data.itemsSummary.size() <= 600 &&
+      data.subtotalKsh is number && data.subtotalKsh >= 100 && data.subtotalKsh <= 5000000 &&
+      data.deliveryFeeKsh is number && data.deliveryFeeKsh >= 0 && data.deliveryFeeKsh <= 5000 &&
+      data.totalKsh is number && data.totalKsh >= 100 && data.totalKsh <= 5005000 && data.totalKsh == data.subtotalKsh + data.deliveryFeeKsh &&
+      data.deliveryMethod is string && data.deliveryMethod.size() <= 24 && data.deliveryMethod in ['pickup_mtaani', 'nairobi_rider', 'stall_pickup'] &&
+      data.paymentMethod is string && data.paymentMethod.size() <= 16 && data.paymentMethod in ['mpesa', 'cod'] &&
+      data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80 &&
+      data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 16 && data.phone.matches('^(07|01|\\+254)[0-9]{8,9}$') &&
+      data.location is string && data.location.size() >= 2 && data.location.size() <= 120 &&
+      data.status is string && data.status.size() <= 16 && data.status == 'confirmed' &&
+      data.createdAt is timestamp;
+    }
+
+    match /items/{itemId} {
+      allow get: if isValidId(itemId) && (existing().visibility == 'public' || isOwner(existing().sellerId));
+      allow list: if existing().visibility == 'public' || (isSignedIn() && existing().sellerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(itemId) &&
+        isValidClothingItem(incoming(), itemId) &&
+        incoming().sellerId == request.auth.uid &&
+        incoming().status == 'available' &&
+        !('buyerId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(itemId) &&
+        isValidClothingItem(incoming(), itemId) &&
+        existing().status == 'available' &&
+        incoming().sellerId == existing().sellerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            existing().sellerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'category',
+              'size',
+              'priceKsh',
+              'condition',
+              'origin',
+              'measurements',
+              'description',
+              'image',
+              'isNewDrop',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            incoming().status == 'sold' &&
+            'buyerId' in incoming() &&
+            incoming().buyerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'buyerId', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(itemId) && isOwner(existing().sellerId);
+    }
+
+    match /users/{userId}/saved/{itemId} {
+      allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) &&
+        isValidId(itemId) &&
+        isOwner(userId) &&
+        isValidSavedEntry(incoming(), itemId) &&
+        incoming().savedAt == request.time &&
+        exists(/databases/$(database)/documents/items/$(itemId));
+      allow update: if false;
+      allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+    }
+
+    match /users/{userId}/bag/{itemId} {
+      allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) &&
+        isValidId(itemId) &&
+        isOwner(userId) &&
+        isValidBagEntry(incoming(), itemId) &&
+        incoming().addedAt == request.time &&
+        exists(/databases/$(database)/documents/items/$(itemId));
+      allow update: if false;
+      allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isOwner(existing().buyerId);
+      allow list: if isSignedIn() && existing().buyerId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().buyerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
